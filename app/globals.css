@@ -1,0 +1,740 @@
+/* =====================================================================
+   지하철 역명판 + 노선도 디자인
+   - 분야 하나 = 노선 하나(색), 기술 하나 = 역 하나(점)
+   - 첫 화면의 주인공은 역명판: 지금 집중하는 기술이 "이번 역"이다.
+   - 색은 노선을 구분할 때만 쓰고, 노랑 하나만 "이번 역"을 표시하는 데 쓴다.
+   - 모든 색은 변수로 쓰고, <html data-theme> 값에 따라 변수 값만 바뀐다.
+   ===================================================================== */
+
+/* ----- 주간 운행 (라이트, 기본값): 대합실 벽에 붙은 인쇄 노선도 ----- */
+:root {
+  color-scheme: light;             /* select · 스크롤바 같은 기본 요소도 테마에 맞춘다 */
+
+  --bg: #E9EDF0;                   /* 대합실 벽: 차가운 회색 */
+  --surface: #FFFFFF;              /* 역명판 · 폼 · 빈 역 */
+  --line: #CBD3DB;                 /* 테두리 · 구분선 */
+  --text: #15202B;
+  --text-soft: #364352;
+  --muted: #59646F;                /* 보조 글자 */
+  --header-bg: rgba(233, 237, 240, 0.92);
+  --danger: #C8323C;
+
+  /* 이번 역 표지: 노선 색 말고 쓰는 단 하나의 색 */
+  --here: #FFD23F;
+  --here-ink: #15202B;
+
+  /* 노선 색 (분야별) */
+  --cat-frontend: #2F6FE0;
+  --cat-backend: #24914A;
+  --cat-database: #D9771C;
+  --cat-tools: #7E4FD3;
+  --cat-deploy: #CF3F6C;
+
+  /* 모서리: 조작 요소는 작게, 판은 조금 크게, 알약 모양은 끝까지 둥글게 */
+  --radius-control: 6px;
+  --radius-panel: 10px;
+
+  --page: 960px;                   /* 헤더와 본문 내용의 폭 (역명판 바탕만 화면 끝까지) */
+  --sans: var(--font-plex), system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+}
+
+/* ----- 야간 운행 (다크): 바뀌는 값만 다시 적는다 ----- */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #131A2A;                   /* 깊은 남색 */
+  --surface: #1B2436;
+  --line: #2C374C;
+  --text: #E8ECF4;
+  --text-soft: #C3CAD8;
+  --muted: #97A2B6;
+  --header-bg: rgba(19, 26, 42, 0.9);
+  --danger: #F2828A;
+
+  --here-ink: #131A2A;
+
+  --cat-frontend: #6B9CF7;
+  --cat-backend: #4CC37A;
+  --cat-database: #F2A04F;
+  --cat-tools: #AA86F2;
+  --cat-deploy: #F0739B;
+}
+
+/* 분야 class가 붙은 요소 안에서는 --cat 하나로 그 노선 색을 쓴다 */
+.cat-frontend { --cat: var(--cat-frontend); }
+.cat-backend { --cat: var(--cat-backend); }
+.cat-database { --cat: var(--cat-database); }
+.cat-tools { --cat: var(--cat-tools); }
+.cat-deploy { --cat: var(--cat-deploy); }
+/* 직접 만든 분야: 고른 색(--line-color, 요소의 style로 넣는다)이 노선 색.
+   야간 운행에서는 흰색을 조금 섞어 밝힌다 (기본 노선 색도 다크에서는 밝은 버전을 쓴다) */
+.cat-custom { --cat: var(--line-color); }
+:root[data-theme='dark'] .cat-custom { --cat: color-mix(in srgb, var(--line-color) 72%, white); }
+
+/* ===== 기본 ===== */
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.6;
+  background: var(--bg);
+  color: var(--text);
+  word-break: keep-all;            /* 한글을 단어 단위로 줄바꿈 */
+}
+a { color: inherit; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.45; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* 화면에는 안 보이고 스크린 리더만 읽는 글자 */
+.sr-only {
+  position: absolute; width: 1px; height: 1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* ===== 페이지 틀 =====
+   main을 [여백 | 내용 | 여백] 세 칸 grid로 나눈다.
+   main 바로 아래 요소들은 가운데 칸(--page 폭)에 놓이고,
+   역명판(.sign-band)만 세 칸을 모두 차지해 바탕이 화면 끝까지 닿는다 (내용은 .sign-inner가 같은 폭으로 맞춘다) */
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(100% - 40px, var(--page)) minmax(0, 1fr);
+  align-content: start;
+  padding: 32px 0 96px;
+}
+main > * { grid-column: 2; }
+main > .sign-band { grid-column: 1 / -1; }
+
+/* ===== 공통 헤더 ===== */
+.site-header {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px max(20px, calc((100% - var(--page)) / 2));
+  background: var(--header-bg);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; text-decoration: none; }
+.logo-mark {
+  width: 30px; height: 6px; border-radius: 3px;
+  /* 다섯 노선의 색을 칸칸이 이어 붙인다 (섞지 않고 경계를 딱 끊는다) */
+  background: linear-gradient(90deg,
+    var(--cat-frontend) 0 20%, var(--cat-backend) 20% 40%, var(--cat-database) 40% 60%,
+    var(--cat-tools) 60% 80%, var(--cat-deploy) 80% 100%);
+}
+.site-header nav { display: flex; align-items: center; gap: 2px; }
+.site-header nav a {
+  padding: 6px 10px; font-size: 14px; color: var(--muted);
+  text-decoration: none; border-radius: var(--radius-control);
+}
+.site-header nav a:hover { color: var(--text); background: var(--surface); }
+
+/* ----- 테마 전환 버튼 ----- */
+.theme-toggle {
+  display: grid; place-items: center;
+  width: 34px; height: 34px; margin-left: 8px; padding: 0;
+  font-size: 15px; line-height: 1;
+  background: transparent; border: 1px solid var(--line); border-radius: var(--radius-control);
+}
+.theme-toggle:hover { border-color: var(--muted); }
+/* 지금 테마에 맞는 아이콘 · 설명만 보여 준다 (기본은 라이트) */
+.show-in-dark { display: none; }
+:root[data-theme='dark'] .show-in-light { display: none; }
+:root[data-theme='dark'] .show-in-dark { display: inline; }
+
+/* ===== 제목 (소개 · 오류 · 404 페이지) ===== */
+.page-title {
+  margin: 0;
+  font-size: 36px; font-weight: 700; line-height: 1.2; letter-spacing: -0.03em;
+}
+.page-sub { margin: 10px 0 28px; max-width: 60ch; font-size: 17px; color: var(--text-soft); }
+
+/* ===== 역명판 ===== */
+.sign-band {
+  margin-bottom: 36px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  border-bottom: 14px solid var(--cat, var(--line));   /* 승강장 벽의 노선 색 띠 */
+}
+.sign-inner { width: min(100% - 40px, var(--page)); margin-inline: auto; padding: 22px 0 36px; }
+
+.sign-top {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px 24px;
+}
+.sign-line { display: inline-flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; font-weight: 700; }
+.sign-line::before {               /* 노선 표지: 노선 색 막대 (아래 목록의 노선 이름과 같은 모양) */
+  content: '';
+  width: 26px; height: 6px; border-radius: 3px;
+  background: var(--cat);
+}
+
+/* 가운데 이번 역, 양옆에 이전 역 · 다음 역 */
+.sign-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  margin-top: 26px;
+}
+.sign-current { text-align: center; }
+.sign-tag {
+  display: inline-block; margin: 0 0 14px; padding: 0 12px;
+  font-size: 13px; font-weight: 700; line-height: 24px;
+  color: var(--here-ink); background: var(--here); border-radius: 999px;
+}
+.sign-name {
+  margin: 0;
+  font-size: clamp(44px, 7vw, 84px); font-weight: 700; line-height: 1.05; letter-spacing: -0.045em;
+  text-wrap: balance; overflow-wrap: anywhere;
+}
+.sign-name a { text-decoration: none; }
+.sign-name a:hover { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 0.14em; }
+.sign-kind {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 16px;
+  margin: 14px 0 0; font-size: 15px; color: var(--text-soft);
+}
+
+.sign-side { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.sign-side.next { align-items: flex-end; text-align: right; }
+.sign-dir { font-size: 13px; color: var(--muted); }
+.sign-side-name {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  font-size: 22px; font-weight: 700; line-height: 1.3; letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.sign-side-name a { text-decoration: none; }
+.sign-side-name a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.sign-arrow {
+  flex: none; width: 22px; height: 22px;
+  fill: none; stroke: var(--cat); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round;
+}
+
+/* 집중하는 기술이 여러 개일 때: 역명판에 띄울 역 고르기. 지금 띄운 역은 노란 표지 */
+.sign-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sign-switch-label { margin-right: 4px; font-size: 13px; color: var(--muted); }
+.switch-btn {
+  padding: 2px 12px; font-size: 13px; font-weight: 500; color: var(--text-soft);
+  background: transparent; border: 1px solid var(--line); border-radius: 999px;
+}
+.switch-btn:hover { color: var(--text); border-color: var(--muted); }
+.switch-btn.on { font-weight: 700; color: var(--here-ink); background: var(--here); border-color: var(--here); }
+
+/* 이번 역이 없을 때의 역명판 */
+.sign-empty-title { margin: 0; font-size: 36px; font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; }
+.sign-empty-guide { margin: 10px 0 0; max-width: 60ch; font-size: 17px; color: var(--text-soft); }
+.sign-action {
+  margin-top: 20px; padding: 9px 20px; font-weight: 700;
+  color: var(--here-ink); background: var(--here);
+  border: 0; border-radius: var(--radius-control);
+}
+
+/* ===== 진행 상황: 문장 + 공부 노선도 ===== */
+.overview { margin-bottom: 44px; }
+
+/* 진행 상황 판: [문장 | 남은 공부] + [게이지 | 퍼센트] */
+.progress-panel {
+  padding: 18px 20px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+.progress-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 4px 24px;
+}
+.progress-text { margin: 0; font-size: 22px; font-weight: 500; line-height: 1.4; letter-spacing: -0.02em; }
+.progress-text strong { font-weight: 700; font-variant-numeric: tabular-nums; }
+.progress-remain { margin: 0; font-size: 15px; color: var(--text-soft); }
+.progress-remain strong { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* 게이지: 칸 하나 = 역(기술) 하나. 익힌 역은 노선 색으로 채우고, 아직인 역은 노선 색을 옅게 */
+.gauge-row { display: flex; align-items: center; gap: 16px; margin-top: 14px; }
+.gauge { flex: 1; display: flex; gap: 3px; height: 14px; }
+.gauge.dense { gap: 1px; }                    /* 역이 많을 때 */
+.gauge-seg {
+  flex: 1; min-width: 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--cat) 20%, transparent);
+  transition: background-color 0.25s ease, opacity 0.3s ease;   /* 익힘을 누르면 칸이 채워진다 */
+}
+.gauge-seg.done { background: var(--cat); }
+.gauge-seg.dimmed { opacity: 0.25; }         /* 다른 분야 탭을 골랐을 때 */
+.gauge-percent {
+  margin: 0; min-width: 3.2em;
+  font-size: 22px; font-weight: 700; line-height: 1; letter-spacing: -0.02em;
+  text-align: right; font-variant-numeric: tabular-nums;
+}
+
+/* 노선도는 판 없이 벽에 바로 붙인다. 화면이 좁으면 지도만 옆으로 민다 */
+.map-scroll { margin-top: 16px; overflow-x: auto; scrollbar-width: thin; }
+.route-map { display: block; width: 100%; height: auto; }
+
+/* 노선: 처음 열릴 때 출발역에서 오른쪽으로 한 번 그려진다 (이 페이지의 유일한 등장 애니메이션) */
+.map-track {
+  fill: none;
+  stroke: var(--cat); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 1; stroke-dashoffset: 1;
+  animation: draw-track 0.9s cubic-bezier(0.3, 0.7, 0.2, 1) forwards;
+}
+@keyframes draw-track { to { stroke-dashoffset: 0; } }
+
+/* 마지막 역 뒤 점선: 앞으로 더 깔 구간. 노선이 다 그려진 뒤 나타난다 */
+.map-track-future {
+  fill: none;
+  stroke: var(--cat); stroke-width: 4; stroke-linecap: round;
+  stroke-dasharray: 0.5 11;
+  opacity: 0.45;
+  animation: fade-in 0.5s ease both;
+}
+.map-terminal { fill: var(--cat); opacity: 0.45; }
+@keyframes fade-in { from { opacity: 0; } }
+
+.map-stop { fill: var(--surface); stroke: var(--cat); stroke-width: 4; transition: fill 0.25s ease; }
+.map-stop.done { fill: var(--cat); }
+.map-focus { fill: none; stroke: var(--cat); stroke-width: 2; }
+.map-here { fill: var(--here); }               /* 이번 역: 역명판에 뜬 역 */
+.map-stop-name { font-size: 13px; font-weight: 500; fill: var(--text-soft); }
+.map-line-name { font-size: 14px; font-weight: 700; fill: var(--text); }
+.map-line { transition: opacity 0.3s ease; }
+.map-line.dimmed { opacity: 0.18; }           /* 다른 분야 탭을 골랐을 때 */
+.map-hub { fill: var(--surface); stroke: var(--text); stroke-width: 3; }
+.map-hub-label { font-size: 12px; font-weight: 700; fill: var(--muted); }
+
+/* 지도 아래: 범례 + 관심도 최고 */
+.map-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 24px;
+  margin-top: 6px; padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.map-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+.map-legend li { display: flex; align-items: center; gap: 7px; }
+.legend-stop {
+  width: 12px; height: 12px; border-radius: 50%;
+  background: var(--surface); border: 3px solid var(--text-soft);
+}
+.legend-stop.done { background: var(--text-soft); }
+.legend-stop.focus { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--text-soft); }
+.legend-stop.here { background: var(--here); border-color: var(--here); }
+.progress-note { margin: 0; font-size: 13px; color: var(--muted); }
+
+/* ===== 검색 · 탭 ===== */
+.toolbar { display: flex; flex-direction: column; gap: 12px; margin-bottom: 36px; }
+.search {
+  width: 100%; padding: 10px 14px; font-size: 15px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control);
+}
+input::placeholder { color: var(--muted); }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tab {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 13px; font-size: 14px; color: var(--text-soft);
+  background: transparent; border: 1px solid var(--line); border-radius: 999px;
+}
+.tab:hover { border-color: var(--muted); color: var(--text); }
+.tab.active { color: var(--bg); background: var(--text); border-color: var(--text); font-weight: 700; }
+.tab-line { width: 14px; height: 4px; border-radius: 2px; background: var(--cat); }
+.result-count { margin: 0; font-size: 13px; color: var(--muted); }
+
+/* ===== 노선 (분야별 묶음) ===== */
+.lines { display: flex; flex-direction: column; gap: 40px; }
+.line-head {                       /* 노선 이름 + (직접 만든 분야면) 노선 편집 버튼 */
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px 16px;
+  margin-bottom: 8px;
+}
+.line-name {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+  margin: 0;
+  font-size: 22px; font-weight: 700; letter-spacing: -0.02em;
+}
+.line-name::before {               /* 노선 표지: 노선 색 막대 */
+  content: '';
+  width: 26px; height: 6px; border-radius: 3px;
+  background: var(--cat);
+}
+.line-count { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+
+/* ----- 노선 편집 (직접 만든 분야만) ----- */
+.line-edit-btn { padding: 4px 2px; font-size: 13px; color: var(--muted); background: none; border: 0; }
+.line-edit-btn:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.line-editor {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  margin: 0 0 12px 40px;           /* 왼쪽을 역 카드와 맞춘다 (역 칸 26px + 틈 14px) */
+  padding: 12px 14px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-panel);
+}
+.line-editor-name {
+  flex: 1 1 180px; min-width: 0;
+  padding: 9px 12px; font-size: 14px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-control);
+}
+.line-editor-actions { display: flex; align-items: center; gap: 4px; }
+.line-save {
+  padding: 8px 18px; font-weight: 700;
+  color: var(--bg); background: var(--text);
+  border: 0; border-radius: var(--radius-control);
+}
+.line-cancel { padding: 8px 10px; font-size: 14px; color: var(--muted); background: none; border: 0; }
+.line-cancel:hover { color: var(--text); text-decoration: underline; }
+
+.stations { position: relative; margin: 0; padding: 0; list-style: none; }
+.stations::before {                /* 역들을 세로로 잇는 노선: 첫 역의 가운데에서 출발한다 */
+  content: '';
+  position: absolute; left: 10px; top: 34px; bottom: 0;
+  width: 6px; border-radius: 3px;
+  background: var(--cat);
+}
+
+/* ===== 역 (기술 하나) =====
+   [역 점 | 흰 카드] 두 칸. 점은 카드 밖 노선 위에 있고, 카드 제목 줄과 높이를 맞춘다 */
+.station {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: start;
+  padding: 5px 0;                  /* 카드 사이 틈 10px */
+}
+/* 마지막 역 아래로는 노선이 이어지지 않게 배경색으로 덮는다 (종착역) */
+.station:last-child::after {
+  content: '';
+  position: absolute; left: 8px; top: 34px; bottom: 0;
+  width: 10px;
+  background: var(--bg);
+}
+.station-dot {
+  position: relative; z-index: 1;
+  justify-self: center;
+  width: 22px; height: 22px; margin-top: 18px;   /* 가운데가 카드 제목 줄(위에서 34px)에 오게 */
+  border-radius: 50%;
+  background: var(--surface);                /* 빈 역: 노선도의 역과 같은 흰 속 */
+  border: 5px solid var(--cat);
+  transition: background-color 0.25s ease;   /* 익힘을 누르면 역이 채워진다 */
+}
+.station.done .station-dot { background: var(--cat); }
+/* 지금 집중: 환승역처럼 테두리를 한 겹 더 */
+.station-dot.focus { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--cat); }
+
+/* 흰 카드: [내용 | 관심도 | 조작] 세 칸. 관심도 · 조작 칸은 폭이 늘 같아서 모든 카드에서 줄이 맞는다 */
+.station-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 28px;
+  padding: 14px 14px 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+.station-body { min-width: 0; }
+.station-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.station-name { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.6; letter-spacing: -0.01em; }
+.station-name a { text-decoration: none; }
+.station-name a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.station-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px;
+  margin: 2px 0 0; font-size: 13px; color: var(--muted);
+}
+.station-meta .hours { color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.prereq { margin: 4px 0 0; font-size: 13px; color: var(--text-soft); }
+.prereq-label { margin-right: 10px; color: var(--muted); }
+
+.badge {
+  display: inline-block; padding: 0 9px;
+  font-size: 12px; font-weight: 500; line-height: 20px;
+  color: var(--text-soft);
+  border: 1px solid var(--cat, var(--line)); border-radius: 999px;
+}
+.badge.custom { color: var(--muted); border-color: var(--line); }
+
+.station-controls { display: flex; align-items: center; gap: 8px; }
+
+/* ----- 관심도: 신호 막대 5개 (높을수록 관심이 크다) ----- */
+.meter { display: inline-flex; align-items: center; gap: 2px; }
+.meter-label { margin-right: 6px; font-size: 12px; color: var(--muted); }
+.meter-cell {
+  display: grid; place-items: end center;
+  width: 14px; height: 24px; padding: 0 0 3px;
+  background: none; border: 0;
+}
+.meter-cell::before {
+  content: '';
+  width: 6px; border-radius: 2px;
+  background: color-mix(in srgb, var(--muted) 40%, transparent);   /* 빈 칸도 자리가 보이게 */
+}
+.meter-cell:nth-of-type(1)::before { height: 6px; }
+.meter-cell:nth-of-type(2)::before { height: 9px; }
+.meter-cell:nth-of-type(3)::before { height: 12px; }
+.meter-cell:nth-of-type(4)::before { height: 15px; }
+.meter-cell:nth-of-type(5)::before { height: 18px; }
+.meter-cell.on::before { background: var(--text-soft); }
+button.meter-cell:hover::before { background: var(--muted); }
+button.meter-cell.on:hover::before { background: var(--text); }
+
+/* ----- 집중 · 익힘: 눌린 상태가 있는 버튼 두 개 (모양을 똑같이 맞춘다) ----- */
+.focus-btn, .done-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px 6px 10px; font-size: 14px; font-weight: 500;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control);
+}
+.focus-btn:hover, .done-btn:hover { border-color: var(--muted); }
+.focus-btn.on, .done-btn.done { border-color: color-mix(in srgb, var(--cat) 55%, var(--line)); }
+
+/* 집중 아이콘: 역 모양. 켜지면 노선 색 테두리 안에 점이 생긴다 */
+.focus-icon {
+  width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid var(--muted);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.focus-btn.on .focus-icon {
+  border-color: var(--cat);
+  box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 6px var(--cat);
+}
+
+/* 익힘 아이콘: 체크박스 */
+.check {
+  display: grid; place-items: center;
+  width: 16px; height: 16px; border-radius: 4px;
+  border: 2px solid var(--muted);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.done-btn.done .check { background: var(--cat); border-color: var(--cat); }
+.done-btn.done .check::after {     /* 체크 표시 */
+  content: '';
+  width: 4px; height: 8px; margin-top: -2px;
+  border: solid var(--surface); border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.remove { margin-left: 6px; padding: 6px 2px; font-size: 13px; color: var(--muted); background: none; border: 0; }
+.remove:hover { color: var(--danger); text-decoration: underline; }
+
+/* ----- 끌어서 순서 바꾸기 ----- */
+.move-handle {
+  display: grid; place-items: center;
+  width: 28px; height: 34px; padding: 0;
+  color: var(--muted);
+  background: none; border: 0; border-radius: var(--radius-control);
+  cursor: grab;
+  touch-action: none;              /* 터치로 끌 때 화면이 대신 스크롤되지 않게 */
+  user-select: none;
+}
+.move-handle:hover { color: var(--text); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.move-handle:active, .station.dragging .move-handle { cursor: grabbing; }
+.grip {                            /* 점 6개 (2줄 × 3칸) */
+  width: 10px; height: 16px;
+  background: radial-gradient(circle, currentColor 1.5px, transparent 1.8px) 0 0 / 5px 5.33px;
+}
+
+/* 끌리고 있는 역: 줄 전체가 아니라 안의 내용만 흐리게 (종착역 아래 노선을 덮는 ::after는 그대로 불투명) */
+.station.dragging > * { opacity: 0.4; }
+/* 놓을 자리: 기준 역의 위나 아래에 노선 색 선 (그 자리에 역이 끼워진다) */
+.station.drop-before::before,
+.station.drop-after::before {
+  content: '';
+  position: absolute; left: 0; right: 0; z-index: 2;
+  height: 4px; border-radius: 2px;
+  background: var(--cat);
+}
+.station.drop-before::before { top: -2px; }
+.station.drop-after::before { bottom: -2px; }
+
+.empty { margin: 0; padding: 20px 0; color: var(--muted); }
+
+/* ===== 새 기술 추가 ===== */
+.skill-form {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin-top: 56px; padding: 20px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-panel);
+}
+.skill-form h2 { width: 100%; margin: 0 0 4px; font-size: 17px; font-weight: 700; }
+.skill-form input, .skill-form select {
+  flex: 1; min-width: 120px; padding: 9px 12px; font-size: 14px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-control);
+}
+/* 먼저 알면 좋은 것: 넓은 칸이 필요해서 둘째 줄에 [입력칸 + 추가 버튼]으로 놓인다 */
+.skill-form .prereq-input { flex: 1 1 60%; }   /* 폭의 60%를 차지해서 첫 줄에 끼지 못하고 늘 둘째 줄로 간다 */
+.skill-form button {
+  padding: 9px 22px; font-weight: 700;
+  color: var(--bg); background: var(--text);
+  border: 0; border-radius: var(--radius-control);
+}
+
+/* ----- 새 분야 만들기: 분야 목록에서 '+ 새 분야 만들기'를 고르면 나오는 줄 -----
+   점선 테두리 = 노선도의 '앞으로 더 깔 구간'처럼, 아직 깔리지 않은 노선 */
+.new-line {
+  flex: 1 1 100%;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding: 12px;
+  border: 1px dashed var(--muted); border-radius: var(--radius-control);
+}
+.line-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.line-colors-label { margin-right: 6px; font-size: 13px; color: var(--muted); }
+.swatch {
+  position: relative;
+  display: grid; place-items: center;
+  width: 40px; height: 32px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.swatch::before {                  /* 노선 표지와 같은 색 막대 */
+  content: '';
+  width: 26px; height: 6px; border-radius: 3px;
+  background: var(--cat);
+}
+.line-colors .swatch input {       /* 실제 라디오: 막대 위에 투명하게 겹쳐서 누르면 골라지게 */
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; min-width: 0;
+  margin: 0; padding: 0;
+  opacity: 0; cursor: pointer;
+}
+.swatch:hover { background: color-mix(in srgb, var(--muted) 12%, transparent); }
+.swatch:has(input:checked) { box-shadow: inset 0 0 0 2px var(--text); }
+.swatch:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* 직접 고르기: 평소엔 무지개 원(아무 색이나 고를 수 있다는 표시), 고른 뒤엔 그 색 막대 */
+.swatch-custom {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 32px; margin-left: 6px; padding: 0 12px 0 10px;
+  font-size: 13px; color: var(--text-soft);
+  border: 1px solid var(--line); border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.swatch-custom:hover { color: var(--text); border-color: var(--muted); }
+.swatch-custom.on { color: var(--text); border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.custom-mark {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: conic-gradient(#E5484D, #F5D90A, #46A758, #12A594, #0090FF, #8E4EC6, #E5484D);
+}
+.swatch-custom.on .custom-mark { width: 26px; height: 6px; border-radius: 3px; background: var(--cat); }
+.line-colors .swatch-custom input {   /* 실제 색 입력칸: 버튼 전체에 투명하게 겹쳐서, 누르면 색 판이 뜨게 */
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; min-width: 0;
+  margin: 0; padding: 0; border: 0;
+  opacity: 0; cursor: pointer;
+}
+.swatch-custom:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+.form-error { flex: 1 1 100%; margin: 0; font-size: 13px; color: var(--danger); }
+
+/* ===== 상세 페이지: 역명판 + 역 안내 ===== */
+.back { justify-self: start; margin-bottom: 16px;   /* grid 칸을 꽉 채우지 않고 글자 폭만큼만 */ font-size: 14px; color: var(--muted); text-decoration: none; }
+.back:hover { color: var(--text); text-decoration: underline; }
+.desc { margin: 0; max-width: 60ch; font-size: 17px; color: var(--text-soft); }
+.detail-meta {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 18px 24px;
+  margin: 28px 0; padding: 20px 0;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+.detail-meta dt { font-size: 13px; color: var(--muted); }
+.detail-meta dd { margin: 4px 0 0; font-weight: 500; }
+.docs-link {
+  display: inline-block; padding: 10px 20px; font-weight: 700;
+  color: var(--bg); background: var(--text);
+  border-radius: var(--radius-control); text-decoration: none;
+}
+.docs-link:hover { opacity: 0.88; }
+.note { margin: 22px 0 0; max-width: 68ch; font-size: 13px; color: var(--muted); }
+
+/* ===== 소개 페이지 ===== */
+.panel {
+  max-width: 68ch; padding: 24px 28px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-panel);
+}
+.panel h2 { margin: 28px 0 8px; font-size: 17px; }
+.panel h2:first-child { margin-top: 0; }
+.panel ul { margin: 0; padding-left: 20px; color: var(--text-soft); }
+.panel li { margin: 6px 0; }
+
+/* 보는 법: 지도 범례. 기호 칸(26px)을 맞춰서 이름이 한 줄로 정렬되게 한다 */
+.map-key {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px 28px;
+  margin: 6px 0 18px;
+}
+.map-key dt { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+.map-key dd { margin: 0 0 0 36px; font-size: 14px; color: var(--text-soft); }
+.key-mark { flex: none; display: grid; place-items: center; width: 26px; height: 24px; }
+.key-line { width: 24px; height: 6px; border-radius: 3px; background: var(--cat); }
+.key-future {                      /* 점선: 노선도의 '앞으로 더 깔 구간'과 같은 점 간격 */
+  width: 24px; height: 4px;
+  background: radial-gradient(circle, var(--text-soft) 1.6px, transparent 1.8px) 0 0 / 7px 4px repeat-x;
+}
+/* 판(흰색) 위에서는 겹테두리 사이 틈을 판 색으로 */
+.panel .legend-stop.focus { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--text-soft); }
+
+/* 쓰는 순서: 역 3개짜리 짧은 노선. 실제 분야가 아니므로 노선 색 대신 글자색(잉크)으로 그린다 */
+.guide-route { --cat: var(--text-soft); position: relative; margin: 4px 0 18px; padding: 0; list-style: none; }
+.guide-route::before {             /* 역들을 잇는 세로선: 첫 역의 가운데에서 출발 */
+  content: '';
+  position: absolute; left: 7px; top: 22px; bottom: 0;
+  width: 4px; border-radius: 2px;
+  background: var(--cat);
+}
+.panel .guide-stop {
+  position: relative;
+  display: grid; grid-template-columns: 18px 1fr; column-gap: 14px;
+  margin: 0; padding: 10px 0;
+}
+.guide-stop:last-child::after {    /* 마지막 역 아래로는 선이 이어지지 않게 판 색으로 덮는다 */
+  content: '';
+  position: absolute; left: 5px; top: 22px; bottom: 0;
+  width: 8px;
+  background: var(--surface);
+}
+.guide-dot {
+  position: relative; z-index: 1;
+  width: 18px; height: 18px; margin-top: 3px;
+  border-radius: 50%;
+  background: var(--surface); border: 4px solid var(--cat);
+}
+.guide-dot.focus { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--cat); }
+.guide-dot.done { background: var(--cat); }
+.guide-stop h3 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.6; }
+.guide-stop p { margin: 2px 0 0; color: var(--text-soft); }
+.guide-note { margin: 10px 0 0; color: var(--text-soft); }
+
+/* ===== 로딩 · 오류 ===== */
+.loading { padding: 64px 0; text-align: center; color: var(--muted); }
+.retry-btn {
+  justify-self: start;             /* main의 grid 칸을 꽉 채우지 않게 */
+  padding: 9px 20px; font-weight: 700;
+  color: var(--bg); background: var(--text);
+  border: 0; border-radius: var(--radius-control);
+}
+
+/* ===== 좁은 화면 ===== */
+@media (max-width: 640px) {
+  main {
+    grid-template-columns: minmax(0, 1fr) min(100% - 32px, var(--page)) minmax(0, 1fr);
+    padding: 20px 0 72px;
+  }
+  .sign-inner { width: min(100% - 32px, var(--page)); }
+  .page-title, .sign-empty-title { font-size: 28px; }
+
+  /* 역명판: 이번 역을 맨 위 한 줄로, 이전 역 · 다음 역은 그 아래 양쪽으로 */
+  .sign-inner { padding: 18px 0 28px; }
+  .sign-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 22px; margin-top: 18px; }
+  .sign-current { grid-column: 1 / -1; order: -1; }
+  .sign-side-name { font-size: 17px; }
+
+  /* 역 한 줄을 두 단으로 접는다 */
+  /* 카드 안을 [내용] / [관심도] / [조작] 세 줄로 쌓는다 */
+  .station-card { grid-template-columns: minmax(0, 1fr); row-gap: 10px; padding: 12px 14px; }
+  .station-controls { flex-wrap: wrap; }
+  .station-dot { margin-top: 16px; }                     /* 카드 위 여백이 줄어든 만큼 */
+  .stations::before, .station:last-child::after { top: 32px; }
+  .line-editor { margin-left: 0; }
+  .skill-form input, .skill-form select, .skill-form button { flex: 1 1 100%; }  /* 입력칸을 한 줄에 하나씩 */
+}
+
+/* ===== 움직임 줄이기 설정을 켠 사람에게는 움직임을 끈다 ===== */
+@media (prefers-reduced-motion: reduce) {
+  .map-track { animation: none; stroke-dashoffset: 0; }
+  .map-track-future { animation: none; }
+  .map-line, .map-stop, .station-dot, .check, .focus-icon, .gauge-seg { transition: none; }
+}
