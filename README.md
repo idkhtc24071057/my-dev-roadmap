@@ -70,7 +70,7 @@ my-dev-roadmap/
 | 3주차 | 1.5초 느린 서버, 로딩 · 오류 화면 | async Server Component, `loading.js`, `error.js` | 실습18 |
 | 3주차 | 페이지별 탭 제목, 미리 만들기 | `metadata`, `generateMetadata`, `generateStaticParams`, `'use cache'` | 실습19 |
 
-## 이름 짓기 규칙 (교안과 같게)
+## 이름 짓기 규칙!
 
 | 종류 | 규칙 | 이 프로젝트의 예 |
 |---|---|---|
